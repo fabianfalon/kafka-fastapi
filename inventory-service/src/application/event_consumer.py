@@ -1,0 +1,65 @@
+import logging
+from typing import Any
+
+from shared.events import EventType
+from shared.kafka_client import KafkaClient
+
+from .event_handlers import setup_event_handlers
+
+logger = logging.getLogger(__name__)
+
+
+class InventoryEventConsumer:
+    """Consumidor de eventos para el dominio de inventario"""
+
+    def __init__(self, kafka_client: KafkaClient):
+        self.kafka_client = kafka_client
+        self.handlers = None
+        self.event_handlers = None
+
+    async def setup(self):
+        """Configura los handlers de eventos"""
+        self.handlers, self.event_handlers = await setup_event_handlers(
+            self.kafka_client
+        )
+
+    async def start_consuming(self):
+        """Inicia el consumo de eventos de Kafka"""
+        try:
+            # Topics a escuchar
+            topics = [
+                EventType.ORDER_CREATED.value,
+                EventType.ORDER_CANCELLED.value,
+                EventType.ORDER_PAID.value,
+            ]
+
+            logger.info(f"Iniciando consumo de eventos en topics: {topics}")
+
+            # Consumir eventos
+            await self.kafka_client.consume_events_async(topics, self._event_handler)
+
+        except Exception as e:
+            logger.error(f"Error consumiendo eventos de Kafka: {e}")
+            raise
+
+    async def _event_handler(self, event_data: dict[str, Any]) -> None:
+        """Handler genérico para eventos"""
+        try:
+            event_type = event_data.get("event_type")
+            handler = self.event_handlers.get(event_type)
+
+            if handler:
+                logger.debug(f"Procesando evento: {event_type}")
+                await handler(event_data)
+            else:
+                logger.warning(f"No hay handler para evento: {event_type}")
+
+        except Exception as e:
+            logger.error(f"Error procesando evento {event_data.get('event_type')}: {e}")
+
+
+async def create_event_consumer(kafka_client: KafkaClient) -> InventoryEventConsumer:
+    """Factory para crear el consumidor de eventos"""
+    consumer = InventoryEventConsumer(kafka_client)
+    await consumer.setup()
+    return consumer
