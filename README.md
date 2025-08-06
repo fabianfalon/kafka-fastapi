@@ -35,29 +35,81 @@ Este proyecto demuestra una arquitectura de microservicios aplicando Domain-Driv
 - **Factory Pattern** - Creación de entidades de dominio
 - **Mapper Pattern** - Conversión entre dominio y DTOs
 
-## Flujo de Negocio
+## 🔄 Flujo de Negocio
 
-### ✅ Flujo Actual Implementado
-1. **Cliente crea una orden** → `orders-service`
-2. **Sistema verifica inventario** → `inventory-service` (reserva stock)
-3. **Si algo falla** → Aplica compensación automática
+### Flujo Implementado (Actual)
 
-### 🚧 Flujo Completo (Futuro)
-4. **Procesa el pago** → `payments-service`
-5. **Confirma inventario** → `inventory-service` (consume stock reservado)
-6. **Envía notificaciones** → `notifications-service`
+```
+1. Cliente crea orden → Orders Service
+2. Orders Service publica → order.created
+3. Inventory Service recibe → order.created
+4. Inventory Service valida inventario:
+   ✅ Producto existe
+   ✅ Stock suficiente
+   ✅ Cantidad válida
+5. Si válido → inventory.reserved
+6. Si inválido → order.cancelled (automático)
+7. Orders Service recibe → inventory.reserved o order.cancelled
+8. Orders Service actualiza estado de orden
+9. Cliente recibe respuesta final
+```
+
+### Flujo Completo (Futuro)
+
+```
+1. Cliente crea orden → Orders Service
+2. Orders Service publica → order.created
+3. Inventory Service valida y reserva inventario
+4. Payment Service procesa pago
+5. Notification Service envía confirmación
+6. Cliente recibe confirmación completa
+```
+
+### Validación Automática de Inventario
+
+El sistema implementa validación automática que puede resultar en cancelación automática de órdenes:
+
+- **Producto No Existe**: Orden cancelada automáticamente
+- **Stock Insuficiente**: Orden cancelada automáticamente
+- **Cantidad Inválida**: Orden cancelada automáticamente
+- **Error de Reserva**: Orden cancelada automáticamente
+
+**Beneficios**:
+- Consistencia de datos entre servicios
+- Respuesta inmediata sobre disponibilidad
+- Trazabilidad completa del flujo
+- Logs detallados para debugging
 
 ### Comunicación por Eventos
 
-#### ✅ Eventos Implementados
-- `order.created` → Reserva inventario
-- `inventory.reserved` → Confirma orden
-- `order.cancelled` → Libera inventario
+#### Eventos Implementados
 
-#### 🚧 Eventos Futuros
-- `inventory.reserved` → Procesa pago
-- `payment.processed` → Confirma inventario
-- `order.paid` → Envía notificaciones
+**Orders Service**:
+- `order.created` - Nueva orden creada
+- `order.cancelled` - Orden cancelada (manual o automática)
+
+**Inventory Service**:
+- `inventory.reserved` - Inventario reservado exitosamente
+- `inventory.released` - Inventario liberado (con idempotencia)
+- `order.cancelled` - Orden cancelada automáticamente por falta de inventario
+
+**Payment Service** (en desarrollo):
+- `payment.processed` - Pago procesado exitosamente
+- `payment.failed` - Pago fallido
+
+#### Flujo de Eventos
+
+```
+order.created → inventory.reserved → order.cancelled (si falla)
+     ↓              ↓
+Orders Service  Inventory Service
+```
+
+**Características**:
+- **Asíncrono**: Los servicios se comunican sin bloqueo
+- **Desacoplado**: Cada servicio es independiente
+- **Resiliente**: Manejo de errores y reintentos
+- **Trazable**: Todos los eventos tienen correlación ID
 
 ## Ejecutar el Proyecto
 
@@ -106,37 +158,7 @@ docker-compose logs -f
 docker-compose down
 ```
 
-## Probar el Sistema
-
-### 1. Poblar datos de ejemplo
-
-```bash
-# Usando Makefile
-make seed-data
-
-# O manualmente
-cd inventory-service
-python seed_data.py
-```
-
-### 2. Probar endpoints
-
-```bash
-# Usando Makefile
-make test-inventory
-
-# O manualmente
-python test_inventory_system.py
-
-# Verificar configuración
-make verify
-
-# Probar endpoints individuales
-curl http://localhost:8003/health
-curl http://localhost:8003/api/v1/inventory/products
-```
-
-### 3. Monitorear eventos Kafka
+### Monitorear eventos Kafka
 
 Accede a http://localhost:9090 para ver los eventos en tiempo real.
 

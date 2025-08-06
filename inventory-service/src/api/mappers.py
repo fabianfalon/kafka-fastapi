@@ -6,7 +6,9 @@ from .dto import (
     ProcessExpiredReservationsResponseDTO,
     ProductCreateDTO,
     ProductResponseDTO,
+    ProductStatusDTO,
     ProductUpdateDTO,
+    ReservationStatusDTO,
     StockReservationResponseDTO,
 )
 
@@ -26,11 +28,11 @@ class ProductMapper:
             stock_quantity=product.stock_quantity.value,
             reserved_quantity=product.reserved_quantity.value,
             available_quantity=product.available_quantity.value,
-            status=product.status.value,
+            status=ProductStatusDTO(product.status.value),
             is_low_stock=product.is_low_stock,
             is_out_of_stock=product.is_out_of_stock,
-            created_at=product.created_at.isoformat() if product.created_at else None,
-            updated_at=product.updated_at.isoformat() if product.updated_at else None,
+            created_at=product.created_at if product.created_at else None,
+            updated_at=product.updated_at if product.updated_at else None,
         )
 
     @staticmethod
@@ -77,17 +79,11 @@ class StockReservationMapper:
             order_id=reservation.order_id.value,
             product_id=reservation.product_id.value,
             quantity=reservation.quantity.value,
-            status=reservation.status.value,
-            expires_at=reservation.expires_at.isoformat()
-            if reservation.expires_at
-            else None,
+            status=ReservationStatusDTO(reservation.status.value),
+            expires_at=reservation.expires_at if reservation.expires_at else None,
             is_expired=reservation.is_expired,
-            created_at=reservation.created_at.isoformat()
-            if reservation.created_at
-            else None,
-            updated_at=reservation.updated_at.isoformat()
-            if reservation.updated_at
-            else None,
+            created_at=reservation.created_at if reservation.created_at else None,
+            updated_at=reservation.updated_at if reservation.updated_at else None,
         )
 
 

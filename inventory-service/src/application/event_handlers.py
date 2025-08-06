@@ -44,12 +44,15 @@ class InventoryEventHandlers:
                     )
                 else:
                     logger.warning(
-                        f"Fallo al reservar inventario para orden {order_id}"
+                        f"Fallo al reservar inventario para orden {order_id} - "
+                        f"La orden será cancelada automáticamente"
                     )
                 break
 
         except Exception as e:
             logger.error(f"Error manejando evento de orden creada: {e}")
+            # En caso de error crítico, también podríamos publicar un evento de cancelación
+            # pero por ahora solo loggeamos el error
 
     async def handle_order_cancelled(self, event_data: dict[str, Any]) -> None:
         """Handler para evento de orden cancelada"""

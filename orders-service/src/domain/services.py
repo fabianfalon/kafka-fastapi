@@ -7,8 +7,6 @@ from src.config import settings
 
 from .entities import Order, OrderStatus
 
-# from .value_objects import Money  # TODO: Descomentar cuando se implemente descuento
-
 logger = logging.getLogger(__name__)
 
 
@@ -19,19 +17,16 @@ class OrderDomainService:
     def validate_order(order: Order) -> bool:
         """Valida una orden según las reglas de negocio"""
         try:
-            # Validar monto mínimo
             if order.total_amount < settings.MIN_ORDER_AMOUNT:
                 raise ValueError(
                     f"El monto mínimo de la orden es ${settings.MIN_ORDER_AMOUNT}"
                 )
 
-            # Validar cantidad máxima de items
             if order.item_count > settings.MAX_ITEMS_PER_ORDER:
                 raise ValueError(
                     f"La orden no puede tener más de {settings.MAX_ITEMS_PER_ORDER} items"
                 )
 
-            # Validar que el total calculado coincida
             calculated_total = order.total_amount.amount
             if abs(calculated_total - order.total_amount.amount) > 0.01:
                 raise ValueError(
@@ -104,7 +99,7 @@ class OrderAggregate:
         self.order = order
         self.domain_events = []
 
-    def create_order(self) -> Order:
+    def create(self) -> Order:
         """Crea una nueva orden con validaciones"""
         # Validar la orden
         OrderDomainService.validate_order(self.order)
@@ -156,7 +151,6 @@ class OrderAggregate:
         if not OrderDomainService.can_process_payment(self.order):
             raise ValueError("La orden no puede procesar un pago en su estado actual")
 
-        # Crear una nueva orden con el pago procesado
         new_order = Order(
             id=self.order.id,
             customer_id=self.order.customer_id,
@@ -186,13 +180,11 @@ class OrderAggregate:
             source_service="orders-service",
             correlation_id=self.order.id.value,
         )
-
         self.domain_events.append(event)
         return self.order
 
-    def cancel_order(self, reason: str = None) -> Order:
+    def cancel(self, reason: str = None) -> Order:
         """Cancela la orden"""
-        # Crear una nueva orden cancelada
         new_order = Order(
             id=self.order.id,
             customer_id=self.order.customer_id,

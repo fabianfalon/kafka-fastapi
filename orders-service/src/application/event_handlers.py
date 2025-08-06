@@ -113,6 +113,36 @@ class OrderEventHandlers:
                 f"Error manejando liberación de inventario para orden {order_id}: {e}"
             )
 
+    async def handle_order_cancelled(self, event_data: dict[str, Any]) -> None:
+        """Handler para evento de orden cancelada (puede venir del inventory service)"""
+        try:
+            order_id = event_data.get("data", {}).get("order_id")
+            reason = event_data.get("data", {}).get("reason", "Sin razón especificada")
+            cancelled_by = event_data.get("data", {}).get("cancelled_by", "unknown")
+            validation_errors = event_data.get("data", {}).get("validation_errors", [])
+
+            if not order_id:
+                logger.warning(
+                    f"Datos incompletos en evento order.cancelled: {event_data}"
+                )
+                return
+
+            async for session in get_db():
+                order_service = OrderApplicationService(session, self.kafka_client)
+                await order_service.handle_order_cancelled(
+                    order_id, reason, cancelled_by, validation_errors
+                )
+                break
+
+            logger.info(
+                f"Orden cancelada manejada: {order_id} por {cancelled_by} - Razón: {reason}"
+            )
+            if validation_errors:
+                logger.info(f"Errores de validación: {validation_errors}")
+
+        except Exception as e:
+            logger.error(f"Error manejando cancelación de orden {order_id}: {e}")
+
 
 async def setup_event_handlers(kafka_client: KafkaClient) -> OrderEventHandlers:
     """Configura y retorna los handlers de eventos"""
@@ -124,6 +154,7 @@ async def setup_event_handlers(kafka_client: KafkaClient) -> OrderEventHandlers:
         EventType.PAYMENT_FAILED.value: handlers.handle_payment_failed,
         EventType.INVENTORY_RESERVED.value: handlers.handle_inventory_reserved,
         EventType.INVENTORY_RELEASED.value: handlers.handle_inventory_released,
+        EventType.ORDER_CANCELLED.value: handlers.handle_order_cancelled,
     }
 
     return handlers, event_handlers

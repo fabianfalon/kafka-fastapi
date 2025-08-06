@@ -37,6 +37,7 @@ class OrderEventConsumer:
                 EventType.PAYMENT_FAILED.value,
                 EventType.INVENTORY_RESERVED.value,
                 EventType.INVENTORY_RELEASED.value,
+                EventType.ORDER_CANCELLED.value,  # Para cancelaciones automáticas desde inventory
             ]
 
             logger.info(f"Iniciando consumo de eventos en topics: {topics}")
@@ -52,11 +53,16 @@ class OrderEventConsumer:
         """Handler genérico para eventos"""
         try:
             event_type = event_data.get("event_type")
+            logger.info(f"📥 Evento recibido: {event_type}")
+            logger.debug(f"📋 Event data: {event_data}")
+
             handler = self.event_handlers.get(event_type)
 
             if handler:
-                logger.debug(f"Procesando evento: {event_type}")
+                logger.info(f"🎯 Handler encontrado para evento: {event_type}")
+                logger.debug(f"🔧 Ejecutando handler: {handler.__name__}")
                 await handler(event_data)
+                logger.info(f"✅ Handler ejecutado exitosamente: {event_type}")
             else:
                 logger.warning(f"No hay handler para evento: {event_type}")
 

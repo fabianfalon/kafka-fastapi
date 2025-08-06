@@ -2,7 +2,7 @@
 Mappers para convertir entre entidades de dominio y DTOs
 """
 
-from ..domain.entities import Order
+from ..domain.entities import Order, OrderFactory
 from ..domain.value_objects import ValueObjectFactory
 from .dto import AddressResponse, CreateOrderRequest, OrderItemResponse, OrderResponse
 
@@ -45,8 +45,6 @@ class OrderMapper:
             )
 
         # Crear orden
-        from ..domain.entities import OrderFactory
-
         return OrderFactory.create_order(
             customer_id=request.customer_id,
             items=items,
@@ -101,8 +99,8 @@ class OrderMapper:
             billing_address=billing_address,
             payment_id=order.payment_id.value if order.payment_id else None,
             notes=order.notes,
-            created_at=order.created_at.isoformat() if order.created_at else None,
-            updated_at=order.updated_at.isoformat() if order.updated_at else None,
+            created_at=order.created_at if order.created_at else None,
+            updated_at=order.updated_at if order.updated_at else None,
             item_count=order.item_count,
             is_paid=order.is_paid,
             is_cancelled=order.is_cancelled,

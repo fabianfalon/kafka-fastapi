@@ -19,7 +19,6 @@ class KafkaClient:
         self.settings = settings
         self.service_name = service_name
         self.producer = None
-        self.consumer = None
         self._executor = ThreadPoolExecutor(max_workers=4)
 
     def _get_producer(self) -> KafkaProducer:
@@ -34,20 +33,30 @@ class KafkaClient:
         return self.producer
 
     def _get_consumer(self, topics: list, group_id: str = None) -> KafkaConsumer:
-        if self.consumer is None:
-            self.consumer = KafkaConsumer(
-                *topics,
-                bootstrap_servers=self.settings.KAFKA_BOOTSTRAP_SERVERS,
-                group_id=group_id
-                or f"{self.service_name}-{self.settings.KAFKA_GROUP_ID}",
-                auto_offset_reset="earliest",
-                enable_auto_commit=True,
-                value_deserializer=lambda x: json.loads(x.decode("utf-8"))
-                if x
-                else None,
-                key_deserializer=lambda x: x.decode("utf-8") if x else None,
+        # Cada llamada crea un nuevo consumidor, sin almacenar en self.consumer
+        return KafkaConsumer(
+            *topics,
+            bootstrap_servers=self.settings.KAFKA_BOOTSTRAP_SERVERS,
+            group_id=group_id or f"{self.service_name}-{self.settings.KAFKA_GROUP_ID}",
+            auto_offset_reset="earliest",
+            enable_auto_commit=True,
+            value_deserializer=lambda x: json.loads(x.decode("utf-8")) if x else None,
+            key_deserializer=lambda x: x.decode("utf-8") if x else None,
+        )
+
+    def is_connected(self) -> bool:
+        """Verifica si el cliente Kafka está conectado (solo productor)"""
+        try:
+            producer = self._get_producer()
+            # Envía un mensaje pequeño a un topic para testear conexión
+            future = producer.send(
+                "order.created" or "__health__", value={"ping": "pong"}
             )
-        return self.consumer
+            future.get(timeout=5)
+            return True
+        except Exception as e:
+            logger.warning(f"Kafka no conectado: {e}")
+            return False
 
     def _serialize_datetime_fields(self, obj):
         """Convierte campos datetime a string ISO recursivamente"""
@@ -58,9 +67,9 @@ class KafkaClient:
             }
         elif isinstance(obj, list):
             return [self._serialize_datetime_fields(item) for item in obj]
-        elif hasattr(obj, "isoformat") and callable(obj.isoformat):  # Es un datetime
+        elif hasattr(obj, "isoformat") and callable(obj.isoformat):
             return obj.isoformat()
-        elif isinstance(obj, datetime):  # Verificación explícita
+        elif isinstance(obj, datetime):
             return obj.isoformat()
         else:
             return obj
@@ -71,14 +80,10 @@ class KafkaClient:
             producer = self._get_producer()
             topic = topic or event.event_type.value
 
-            # Convertir el evento a diccionario y manejar datetime
             event_dict = event.model_dump()
             event_dict = self._serialize_datetime_fields(event_dict)
 
-            # Publicar con correlation_id como key para ordenamiento
             future = producer.send(topic, key=event.correlation_id, value=event_dict)
-
-            # Esperar confirmación
             record_metadata = future.get(timeout=10)
             logger.info(
                 f"Evento publicado en {record_metadata.topic} partición {record_metadata.partition} offset {record_metadata.offset}"
@@ -104,7 +109,6 @@ class KafkaClient:
         try:
             for message in consumer:
                 try:
-                    # Parsear el evento
                     event_data = message.value
                     event_type = EventType(event_data.get("event_type"))
 
@@ -112,7 +116,6 @@ class KafkaClient:
                         f"Evento recibido: {event_type} de {event_data.get('source_service')}"
                     )
 
-                    # Ejecutar el handler
                     handler(event_data)
 
                 except Exception as e:
@@ -143,12 +146,10 @@ class KafkaClient:
                             f"Evento recibido: {event_type} de {event_data.get('source_service')}"
                         )
 
-                        # Ejecutar el handler de forma asíncrona en el event loop principal
                         future = asyncio.run_coroutine_threadsafe(
                             handler(event_data), loop
                         )
 
-                        # Manejar errores de la coroutine de forma no bloqueante
                         def handle_future_done(fut):
                             try:
                                 fut.result()
@@ -172,8 +173,6 @@ class KafkaClient:
         """Cierra las conexiones de Kafka"""
         if self.producer:
             self.producer.close()
-        if self.consumer:
-            self.consumer.close()
         self._executor.shutdown(wait=True)
 
 
@@ -196,26 +195,19 @@ class SagaOrchestrator:
     ):
         """Ejecuta un paso de la saga con compensación automática"""
         try:
-            # Ejecutar la acción
             result = await step_action(event)
-
-            # Registrar compensación si se proporciona
             if compensation_action:
                 self.register_compensation(event.event_type.value, compensation_action)
-
             return result
 
         except Exception as e:
             logger.error(f"Error en paso de saga: {e}")
-
-            # Ejecutar compensación si está disponible
             if event.event_type.value in self.compensation_actions:
                 try:
                     await self.compensation_actions[event.event_type.value](event)
                     logger.info(f"Compensación ejecutada para {event.event_type.value}")
                 except Exception as comp_error:
                     logger.error(f"Error en compensación: {comp_error}")
-
             raise e
 
     async def compensate_all(self, correlation_id: str):

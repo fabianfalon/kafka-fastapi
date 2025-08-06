@@ -1,5 +1,6 @@
 import json
 from datetime import datetime
+from typing import List
 
 from shared.events import BaseEvent
 from sqlalchemy import delete, select, update
@@ -183,7 +184,7 @@ class OrderRepository:
 
         return result.rowcount > 0
 
-    async def get_pending_orders(self) -> list[Order]:
+    async def get_pending_orders(self) -> List[Order]:
         """Obtiene todas las órdenes pendientes"""
         stmt = select(OrderModel).where(OrderModel.status == OrderStatus.PENDING.value)
         result = await self.session.execute(stmt)

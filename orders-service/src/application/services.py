@@ -1,5 +1,6 @@
 import logging
 from datetime import datetime
+from typing import List
 
 from shared.kafka_client import KafkaClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,7 +29,7 @@ class OrderApplicationService:
             aggregate = OrderAggregate(order)
 
             # Ejecutar lógica de dominio
-            created_order = aggregate.create_order()
+            created_order = aggregate.create()
 
             # Guardar en base de datos
             await self.order_repository.create(created_order)
@@ -54,7 +55,7 @@ class OrderApplicationService:
             logger.error(f"Error obteniendo orden {order_id}: {e}")
             raise
 
-    async def get_customer_orders(self, customer_id: str) -> list[Order]:
+    async def get_customer_orders(self, customer_id: str) -> List[Order]:
         """Caso de uso: Obtener todas las órdenes de un cliente"""
         try:
             return await self.order_repository.get_by_customer_id(customer_id)
@@ -70,14 +71,11 @@ class OrderApplicationService:
             if not order:
                 raise ValueError(f"Orden no encontrada: {order_id}")
 
-            # Crear aggregate
             aggregate = OrderAggregate(order)
 
-            # Ejecutar lógica de dominio
             payment_id_vo = PaymentId(payment_id)
             updated_order = aggregate.process_payment(payment_id_vo)
 
-            # Actualizar en base de datos
             await self.order_repository.update(updated_order)
 
             # Publicar eventos de dominio
@@ -96,7 +94,6 @@ class OrderApplicationService:
     async def cancel_order(self, order_id: str, reason: str = None) -> Order:
         """Caso de uso: Cancelar una orden"""
         try:
-            # Obtener orden
             order = await self.order_repository.get_by_id(order_id)
             if not order:
                 raise ValueError(f"Orden no encontrada: {order_id}")
@@ -104,10 +101,8 @@ class OrderApplicationService:
             # Crear aggregate
             aggregate = OrderAggregate(order)
 
-            # Ejecutar lógica de dominio
-            cancelled_order = aggregate.cancel_order(reason)
+            cancelled_order = aggregate.cancel(reason)
 
-            # Actualizar en base de datos
             await self.order_repository.update(cancelled_order)
 
             # Publicar eventos de dominio
@@ -126,7 +121,6 @@ class OrderApplicationService:
     async def handle_payment_failed(self, order_id: str, error_message: str) -> Order:
         """Caso de uso: Manejar fallo de pago"""
         try:
-            # Obtener orden
             order = await self.order_repository.get_by_id(order_id)
             if not order:
                 raise ValueError(f"Orden no encontrada: {order_id}")
@@ -160,7 +154,6 @@ class OrderApplicationService:
                 updated_at=datetime.utcnow(),
             )
 
-            # Actualizar en base de datos
             await self.order_repository.update(updated_order)
 
             logger.info(f"Inventario reservado para orden {order_id}")
@@ -178,10 +171,26 @@ class OrderApplicationService:
             # Obtener orden
             order = await self.order_repository.get_by_id(order_id)
             if not order:
-                raise ValueError(f"Orden no encontrada: {order_id}")
+                logger.warning(
+                    f"Orden no encontrada para liberación de inventario: {order_id}"
+                )
+                return None
 
-            # Cancelar orden por liberación de inventario
-            return await self.cancel_order(order_id, f"Inventario liberado: {reason}")
+            aggregate = OrderAggregate(order)
+            updated_order = aggregate.cancel()
+
+            await self.order_repository.update(updated_order)
+
+            # Publicar eventos de dominio
+            domain_events = aggregate.get_domain_events()
+            for event in domain_events:
+                await self.event_repository.save_event(updated_order.id.value, event)
+                await self.kafka_client.publish_event_async(event)
+
+            logger.info(
+                f"Orden cancelada por liberación de inventario: {order_id} - Razón: {reason}"
+            )
+            return updated_order
 
         except Exception as e:
             logger.error(
@@ -189,7 +198,58 @@ class OrderApplicationService:
             )
             raise
 
-    async def get_pending_orders(self) -> list[Order]:
+    async def handle_order_cancelled(
+        self,
+        order_id: str,
+        reason: str,
+        cancelled_by: str,
+        validation_errors: list[str] = None,
+    ) -> Order:
+        """Caso de uso: Manejar cancelación automática de orden (desde inventory service)"""
+        try:
+            order = await self.order_repository.get_by_id(order_id)
+            if not order:
+                logger.warning(
+                    f"Orden no encontrada para cancelación automática: {order_id}"
+                )
+                return None
+
+            # Verificar que la orden no esté ya cancelada
+            if order.status == OrderStatus.CANCELLED:
+                logger.info(
+                    f"Orden {order_id} ya está cancelada, omitiendo cancelación automática"
+                )
+                return order
+
+            aggregate = OrderAggregate(order)
+            updated_order = aggregate.cancel()
+
+            await self.order_repository.update(updated_order)
+
+            domain_events = aggregate.get_domain_events()
+            for event in domain_events:
+                await self.event_repository.save_event(updated_order.id.value, event)
+                await self.kafka_client.publish_event_async(event)
+
+            logger.info(
+                f"Orden cancelada automáticamente: {order_id} "
+                f"por {cancelled_by} - Razón: {reason}"
+            )
+
+            if validation_errors:
+                logger.info(
+                    f"Errores de validación que causaron la cancelación: {validation_errors}"
+                )
+
+            return updated_order
+
+        except Exception as e:
+            logger.error(
+                f"Error manejando cancelación automática para orden {order_id}: {e}"
+            )
+            raise
+
+    async def get_pending_orders(self) -> List[Order]:
         """Caso de uso: Obtener órdenes pendientes"""
         try:
             return await self.order_repository.get_pending_orders()

@@ -21,6 +21,7 @@ classifiers = [
 ]
 
 [tool.ruff]
+target-version = "py311"
 # Configurar rutas específicas para microservicios
 src = [
     "orders-service/src",
@@ -37,7 +38,6 @@ select = [
     "I",  # isort
     "B",  # flake8-bugbear
     "C4", # flake8-comprehensions
-    "UP", # pyupgrade
 ]
 
 # Ignorar reglas específicas
@@ -46,6 +46,7 @@ ignore = [
     "B008",  # do not perform function calls in argument defaults
     "C901",  # too complex
     "B904",  # raise exceptions with 'from' (temporalmente)
+    "UP", # pyupgrade
 ]
 
 [tool.ruff.format]
