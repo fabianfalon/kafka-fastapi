@@ -119,15 +119,9 @@ Orders Service  Inventory Service
 # Ver todos los comandos disponibles
 make help
 
-# Configuración inicial completa
-make setup
-
 # Construir y levantar servicios
 make build
 make up
-
-# O todo en uno
-make up-build
 
 # Ver logs
 make logs
@@ -264,7 +258,6 @@ make clean             # Limpiar archivos temporales
 
 # Comandos de desarrollo
 make dev               # Modo desarrollo con logs
-make setup             # Configuración inicial completa
 
 # Comandos específicos por servicio
 make build-inventory   # Construir solo inventory-service

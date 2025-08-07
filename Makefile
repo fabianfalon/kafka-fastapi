@@ -4,7 +4,7 @@
 
 # Variables
 COMPOSE_DEV = docker-compose -f infra/docker-compose.yml
-COMPOSE_PROD = docker-compose -f infra/docker-compose.prod.yml
+COMPOSE_PROD = docker compose --env-file infra/.env.prod -f infra/docker-compose.prod.yml
 
 help: ## Mostrar ayuda
 	@echo "Comandos disponibles:"
@@ -47,10 +47,6 @@ restart: ## Reiniciar servicios
 
 down: ## Detener servicios
 	$(COMPOSE_DEV) down
-
-# Testing
-test: ## Ejecutar pruebas
-	python test_order_creation.py
 
 # Code Quality
 install-ruff: ## Instalar ruff si no está disponible
