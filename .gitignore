@@ -214,3 +214,4 @@ test-results/
 # Temporary files
 temp/
 tmp/
+test_*
